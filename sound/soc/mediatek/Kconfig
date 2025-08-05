@@ -140,6 +140,20 @@ config SND_SOC_MT8183
 	  Select Y if you have such device.
 	  If unsure select "N".
 
+config SND_SOC_MT8183_MT6358_ES7210
+	tristate "ASoC Audio driver for MT8183 with MT6358 ES7210 codec"
+	depends on GPIOLIB
+	depends on SND_SOC_MT8183
+	select SND_SOC_MT6358
+	select SND_SOC_HDMI_CODEC
+	help
+	  This adds the ASoC machine driver for MediaTek MT8183 boards which
+	  combine the MT6358 PMIC codec with an Everest ES7210 I2S microphone
+	  array. It sets up the DAI links between the MT8183 AFE, the PMIC
+	  codec and the ES7210, and configures the I2S sysclk as 128x the
+	  sample rate.
+	  Select Y if you have such device. If unsure select "N".
+
 config SND_SOC_MT8183_MT6358_TS3A227E_MAX98357A
 	tristate "ASoC Audio driver for MT8183 with MT6358 TS3A227E MAX98357A RT1015 codec"
 	depends on I2C && GPIOLIB
