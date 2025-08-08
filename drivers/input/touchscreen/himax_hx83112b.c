@@ -21,6 +21,7 @@
 #include <linux/input/touchscreen.h>
 #include <linux/interrupt.h>
 #include <linux/kernel.h>
+#include <linux/regulator/consumer.h>
 #include <linux/regmap.h>
 
 #define HIMAX_MAX_POINTS		10
@@ -72,6 +73,7 @@ struct himax_ts_data {
 	struct input_dev *input_dev;
 	struct i2c_client *client;
 	struct regmap *regmap;
+	struct regulator *vdd;
 	struct touchscreen_properties props;
 };
 
@@ -356,40 +358,81 @@ static int himax_probe(struct i2c_client *client)
 		return error;
 	}
 
+	ts->vdd = devm_regulator_get_optional(dev, "vdd");
+	if (IS_ERR(ts->vdd)) {
+		if (PTR_ERR(ts->vdd) == -ENODEV)
+			ts->vdd = NULL;
+		else
+			return dev_err_probe(dev, PTR_ERR(ts->vdd),
+					     "Failed to get vdd\n");
+	}
+
+	if (ts->vdd) {
+		error = regulator_enable(ts->vdd);
+		if (error)
+			return dev_err_probe(dev, error, "Failed to enable vdd\n");
+	}
+
 	himax_reset(ts);
 
 	if (ts->chip->check_id) {
 		error = himax_check_product_id(ts);
 		if (error)
-			return error;
+			goto err_disable_vdd;
 	}
 
 	error = himax_input_register(ts);
 	if (error)
-		return error;
+		goto err_disable_vdd;
 
 	error = devm_request_threaded_irq(dev, client->irq, NULL,
 					  himax_irq_handler, IRQF_ONESHOT,
 					  client->name, ts);
 	if (error)
-		return error;
+		goto err_disable_vdd;
 
 	return 0;
+
+err_disable_vdd:
+	if (ts->vdd)
+		regulator_disable(ts->vdd);
+
+	return error;
 }
 
 static int himax_suspend(struct device *dev)
 {
 	struct himax_ts_data *ts = dev_get_drvdata(dev);
+	int ret;
 
 	disable_irq(ts->client->irq);
+
+	if (ts->vdd) {
+		ret = regulator_disable(ts->vdd);
+		if (ret)
+			dev_warn(dev, "Failed to disable vdd: %d\n", ret);
+	}
+
 	return 0;
 }
 
 static int himax_resume(struct device *dev)
 {
 	struct himax_ts_data *ts = dev_get_drvdata(dev);
+	int ret;
+
+	if (ts->vdd) {
+		ret = regulator_enable(ts->vdd);
+		if (ret) {
+			dev_err(dev, "Failed to enable vdd: %d\n", ret);
+			return ret;
+		}
+
+		himax_reset(ts);
+	}
 
 	enable_irq(ts->client->irq);
+
 	return 0;
 }
 
