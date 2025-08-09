@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+/*
+ * MediaTek MT6771 (Helio P60/P70) SoC
+ *
+ * MT6771 is the smartphone variant of the MT8183 tablet SoC. Both share
+ * the same CPU complex (4x Cortex-A73 + 4x Cortex-A53), Mali-G72 MP3 GPU,
+ * GICv3, UART and MMC controllers, so the SoC description is reused and
+ * only the differences are overridden here.
+ */
+
+#include "mt8183.dtsi"
+
+/ {
+	compatible = "mediatek,mt6771";
+
+	cpus {
+		/*
+		 * The operating points and idle states programmed by the
+		 * Android bootloader do not match the mainline bindings and
+		 * make cpufreq and cpuidle fail to probe. Board files can add
+		 * their own tables once the regulators are described.
+		 */
+		cpu@0 {
+			/delete-property/ cpu-idle-states;
+			/delete-property/ operating-points-v2;
+		};
+
+		cpu@1 {
+			/delete-property/ cpu-idle-states;
+			/delete-property/ operating-points-v2;
+		};
+
+		cpu@2 {
+			/delete-property/ cpu-idle-states;
+			/delete-property/ operating-points-v2;
+		};
+
+		cpu@3 {
+			/delete-property/ cpu-idle-states;
+			/delete-property/ operating-points-v2;
+		};
+
+		cpu@100 {
+			/delete-property/ cpu-idle-states;
+			/delete-property/ operating-points-v2;
+		};
+
+		cpu@101 {
+			/delete-property/ cpu-idle-states;
+			/delete-property/ operating-points-v2;
+		};
+
+		cpu@102 {
+			/delete-property/ cpu-idle-states;
+			/delete-property/ operating-points-v2;
+		};
+
+		cpu@103 {
+			/delete-property/ cpu-idle-states;
+			/delete-property/ operating-points-v2;
+		};
+
+		/delete-node/ idle-states;
+	};
+};
