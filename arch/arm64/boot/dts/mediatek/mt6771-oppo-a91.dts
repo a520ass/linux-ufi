@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+/*
+ * OPPO A91 (CPH2021 / CPH2001 / PCPM00)
+ * SoC: MediaTek MT6771V (Helio P70)
+ *
+ * 这是 bring-up 骨架，不是可日常使用的成品 dts。
+ * 所有标 TODO 的地方都必须对照下游源码修正：
+ *   kernel-4.4/arch/arm64/boot/dts/mediatek/oppo6771_19531.dts
+ * （拿机后先用 adb shell cat /proc/cmdline 核对 lcm 名，确认板级文件）
+ */
+
+/dts-v1/;
+
+#include "mt6771.dtsi"
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+
+/ {
+	model = "OPPO A91 (CPH2021)";
+	compatible = "oppo,oppo6771", "mediatek,mt6771";
+
+	aliases {
+		serial0 = &uart0;
+	};
+
+	chosen {
+		/* 拆机引 UART：TX/RX/GND，921600 8N1 */
+		stdout-path = "serial0:921600n8";
+		bootargs = "console=ttyS0,921600n8 earlycon";
+	};
+
+	memory@40000000 {
+		device_type = "memory";
+		/*
+		 * A91 为 8 GiB（也有 4 GiB 版本）。
+		 * 8 GiB: 0x40000000 ~ 0x240000000
+		 * 若启动时出现内存越界/踩 reserved 区，按下游 dts 的
+		 * memory 节点与 mtk_mem 保留区缩小可用范围。
+		 */
+		reg = <0 0x40000000 0x2 0x00000000>;
+	};
+
+	/*
+	 * TODO: LK 已经初始化好的 framebuffer。
+	 * bring-up 阶段最省事的“点亮屏幕”方案：从下游 dts / cmdline 里拿到
+	 * LK 分配的 fb 物理地址与行宽，取消下面注释。
+	 *
+	 * reserved-memory {
+	 *	#address-cells = <2>;
+	 *	#size-cells = <2>;
+	 *	ranges;
+	 *
+	 *	framebuffer_reserved: framebuffer@7f000000 {
+	 *		reg = <0 0x7f000000 0 0x012c0000>;   // 1080*2400*4 ≈ 10.4 MiB
+	 *		no-map;
+	 *	};
+	 * };
+	 *
+	 * framebuffer {
+	 *	compatible = "simple-framebuffer";
+	 *	memory-region = <&framebuffer_reserved>;
+	 *	width = <1080>;
+	 *	height = <2400>;
+	 *	stride = <(1080 * 4)>;
+	 *	format = "a8r8g8b8";
+	 * };
+	 */
+
+	gpio-keys {
+		compatible = "gpio-keys";
+
+		key-vol-up {
+			label = "volume_up";
+			/* TODO: 引脚号与极性按下游 &key_vol_up / pinctrl 修正，97 为占位 */
+			gpios = <&pio 97 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_VOLUMEUP>;
+			wakeup-source;
+		};
+	};
+};
+
+/* ---------- 调试串口：最先要通的东西 ---------- */
+&uart0 {
+	status = "okay";
+};
+
+/* ---------- eMMC ---------- */
+&mmc0 {
+	status = "okay";
+	bus-width = <8>;
+	max-frequency = <200000000>;
+	non-removable;
+	cap-mmc-highspeed;
+	mmc-hs200-1_8v;
+	no-sd;
+	no-sdio;
+
+	/*
+	 * TODO: 供电标签按主线 mt6358.dtsi 实际名字填（形如 &mt6358_vemc_reg）。
+	 * bring-up 阶段可先不写：LK 通常已把 eMMC 供电打开，内核不去关它。
+	 */
+	/* vmmc-supply = <&mt6358_vemc_reg>; */
+	/* vqmmc-supply = <&mt6358_vio18_reg>; */
+};
+
+/*
+ * ---------- 触摸（Synaptics S3706）----------
+ * TODO: 总线号/地址/中断脚/复位脚全部按 oppo6771_19531.dts 的 &touch 节点填。
+ * 先试主线 RMI4：
+ *
+ * &i2c2 {
+ *	status = "okay";
+ *	clock-frequency = <400000>;
+ *
+ *	touchscreen@20 {
+ *		compatible = "syna,rmi4-i2c";
+ *		reg = <0x20>;
+ *		interrupts-extended = <&pio 1 IRQ_TYPE_EDGE_FALLING>;
+ *		vdd-supply = <&mt6358_vcn18_reg>;
+ *		syna,startup-delay-ms = <120>;
+ *		#address-cells = <1>;
+ *		#size-cells = <0>;
+ *
+ *		rmi4-f01@1 { reg = <0x1>; syna,nosleep-mode = <1>; };
+ *		rmi4-f12@12 { reg = <0x12>; syna,sensor-type = <1>; };
+ *	};
+ * };
+ *
+ * 若 RMI4 认不出（S3706 是 OPPO 定制固件），改从 downstream 的
+ * drivers/input/touchscreen/synaptics_s3706/ 抽一个只上报坐标的 minimal 驱动。
+ */
+
+/*
+ * ---------- 充电 / 电量计 / 背光 ----------
+ * 下游拓扑（oppo6771_19531.dts）：
+ *   BQ25601D   @ i2c? 0x6b   -> 主线 drivers/power/supply/bq256xx_charger.c
+ *   BQ27541    @ i2c? 0x55   -> 主线 drivers/power/supply/bq27xxx_battery_i2c.c
+ *   KTD2026    @ i2c?        -> 主线 drivers/leds/leds-ktd202x.c
+ *   VOOC MCU（STM8S / OP10）  -> 无主线驱动，直接放弃
+ *
+ * TODO: 总线号从下游 dts 抄。示例：
+ *
+ * &i2c4 {
+ *	status = "okay";
+ *	clock-frequency = <400000>;
+ *
+ *	charger@6b {
+ *		compatible = "ti,bq25601";
+ *		reg = <0x6b>;
+ *		interrupts-extended = <&pio 12 IRQ_TYPE_EDGE_FALLING>;
+ *		monitored-battery = <&battery>;
+ *	};
+ *
+ *	fuel-gauge@55 {
+ *		compatible = "ti,bq27541";
+ *		reg = <0x55>;
+ *		monitored-battery = <&battery>;
+ *	};
+ * };
+ *
+ * / {
+ *	battery: battery {
+ *		compatible = "simple-battery";
+ *		voltage-min-design-microvolt = <3400000>;
+ *		voltage-max-design-microvolt = <4400000>;
+ *		energy-full-design-microwatt-hours = <15300000>;  // 4025mAh * 3.8V
+ *		charge-full-design-microamp-hours = <4025000>;
+ *	};
+ * };
+ */
+
+/*
+ * ---------- 显示（最难的一块，放最后）----------
+ * 需要：DSI0 + MIPI panel 驱动（初始化序列来自下游 lcm 驱动）
+ *      + 背光（KTD2026 或 panel 内建亮度寄存器）
+ * 建议顺序：simple-framebuffer 先看到画面 -> 再攻 DSI。
+ */
