@@ -7,7 +7,7 @@
 #include <dt-bindings/arm/qcom,ids.h>
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/leds/common.h>
-
+#include <dt-bindings/input/linux-event-codes.h>
 #include "msm8937.dtsi"
 #include "pm8937.dtsi"
 #include "pmi8950.dtsi"
@@ -186,6 +186,7 @@
 
 		touchscreen-size-x = <720>;
 		touchscreen-size-y = <1280>;
+		linux,keycodes = <KEY_MENU KEY_HOMEPAGE KEY_BACK>;
 	};
 };
 
