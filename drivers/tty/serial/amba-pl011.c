@@ -2709,6 +2709,21 @@ static void pl011_early_write(struct console *con, const char *s, unsigned int n
 	uart_console_write(&dev->port, s, n, pl011_putc);
 }
 
+static void zte_pl011_early_putc(struct uart_port *port, unsigned char c)
+{
+	/* The vendor early output path only waits for transmit FIFO space. */
+	while (readl(port->membase + ZX_UART011_FR) & UART01x_FR_TXFF)
+		cpu_relax();
+	writel(c, port->membase + ZX_UART011_DR);
+}
+
+static void zte_pl011_early_write(struct console *con, const char *s, unsigned int n)
+{
+	struct earlycon_device *dev = con->data;
+
+	uart_console_write(&dev->port, s, n, zte_pl011_early_putc);
+}
+
 #ifdef CONFIG_CONSOLE_POLL
 static int pl011_getc(struct uart_port *port)
 {
@@ -2764,9 +2779,28 @@ static int __init pl011_early_console_setup(struct earlycon_device *device,
 	return 0;
 }
 
+static int __init zte_pl011_early_console_setup(struct earlycon_device *device,
+						const char *opt)
+{
+	if (!device->port.membase)
+		return -ENODEV;
+
+	device->con->write = zte_pl011_early_write;
+	return 0;
+}
+
 OF_EARLYCON_DECLARE(pl011, "arm,pl011", pl011_early_console_setup);
 
 OF_EARLYCON_DECLARE(pl011, "arm,sbsa-uart", pl011_early_console_setup);
+
+/* Keep this after the fallbacks: this object emits the table in reverse order. */
+OF_EARLYCON_DECLARE(zteuart, "zte,ZX279127-uart", zte_pl011_early_console_setup);
+
+/*
+ * Name without a trailing digit: earlycon derives the console index from
+ * trailing numerals, so "ztepl011" would print as "ztepl11" (index 11).
+ */
+EARLYCON_DECLARE(zteuart, zte_pl011_early_console_setup);
 
 /*
  * On Qualcomm Datacenter Technologies QDF2400 SOCs affected by
