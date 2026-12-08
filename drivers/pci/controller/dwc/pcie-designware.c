@@ -21,6 +21,7 @@
 #include <linux/platform_device.h>
 #include <linux/sizes.h>
 #include <linux/types.h>
+#include <asm/outercache.h>
 
 #include "../../pci.h"
 #include "pcie-designware.h"
@@ -340,7 +341,7 @@ u16 dw_pcie_find_ptm_capability(struct dw_pcie *pci)
 }
 EXPORT_SYMBOL_GPL(dw_pcie_find_ptm_capability);
 
-int dw_pcie_read(void __iomem *addr, int size, u32 *val)
+static int dw_pcie_raw_read(void __iomem *addr, int size, u32 *val)
 {
 	if (!IS_ALIGNED((uintptr_t)addr, size)) {
 		*val = 0;
@@ -359,6 +360,15 @@ int dw_pcie_read(void __iomem *addr, int size, u32 *val)
 	}
 
 	return PCIBIOS_SUCCESSFUL;
+}
+
+int dw_pcie_read(void __iomem *addr, int size, u32 *val)
+{
+	unsigned long flags = outer_io_lock();
+	int ret = dw_pcie_raw_read(addr, size, val);
+
+	outer_io_unlock(flags);
+	return ret;
 }
 EXPORT_SYMBOL_GPL(dw_pcie_read);
 

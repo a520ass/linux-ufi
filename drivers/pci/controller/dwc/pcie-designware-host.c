@@ -26,6 +26,23 @@ static struct pci_ops dw_pcie_ops;
 static struct pci_ops dw_pcie_ecam_ops;
 static struct pci_ops dw_child_pcie_ops;
 
+/*
+ * Use dw_pcie_read() rather than pci_generic_config_read() so that the
+ * actual device read is serialized against L2C-310 maintenance operations
+ * on platforms that enable CONFIG_CACHE_L2X0_IO_LOCK.
+ */
+static int dw_pcie_locked_config_read(struct pci_bus *bus, unsigned int devfn,
+				      int where, int size, u32 *val)
+{
+	void __iomem *address = bus->ops->map_bus(bus, devfn, where);
+
+	if (!address) {
+		*val = ~0;
+		return PCIBIOS_DEVICE_NOT_FOUND;
+	}
+	return dw_pcie_read(address, size, val);
+}
+
 #define DW_PCIE_MSI_FLAGS_REQUIRED (MSI_FLAG_USE_DEF_DOM_OPS		| \
 				    MSI_FLAG_USE_DEF_CHIP_OPS		| \
 				    MSI_FLAG_NO_AFFINITY		| \
@@ -772,7 +789,7 @@ static int dw_pcie_rd_other_conf(struct pci_bus *bus, unsigned int devfn,
 	struct dw_pcie_ob_atu_cfg atu = { 0 };
 	int ret;
 
-	ret = pci_generic_config_read(bus, devfn, where, size, val);
+	ret = dw_pcie_locked_config_read(bus, devfn, where, size, val);
 	if (ret != PCIBIOS_SUCCESSFUL)
 		return ret;
 
@@ -852,13 +869,13 @@ static void __iomem *dw_pcie_ecam_conf_map_bus(struct pci_bus *bus, unsigned int
 
 static struct pci_ops dw_pcie_ops = {
 	.map_bus = dw_pcie_own_conf_map_bus,
-	.read = pci_generic_config_read,
+	.read = dw_pcie_locked_config_read,
 	.write = pci_generic_config_write,
 };
 
 static struct pci_ops dw_pcie_ecam_ops = {
 	.map_bus = dw_pcie_ecam_conf_map_bus,
-	.read = pci_generic_config_read,
+	.read = dw_pcie_locked_config_read,
 	.write = pci_generic_config_write,
 };
 
