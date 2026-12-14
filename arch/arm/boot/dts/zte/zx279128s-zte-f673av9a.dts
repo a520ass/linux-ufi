@@ -71,6 +71,7 @@
 		 * MBR disks use <8-hex-disk-signature>-<partition-number> (e.g.
 		 * 1234abcd-01); GPT disks use the full GUID. earlycon is still
 		 * appended from CONFIG_CMDLINE (EXTEND).
+		 */
 		bootargs-override = "console=ttyAMA0,115200n8 root=PARTUUID=12345678-01 rootfstype=ext4 rw rootwait";
 	};
 
