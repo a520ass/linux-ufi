@@ -53,7 +53,6 @@
 		 * MBR disks use <8-hex-disk-signature>-<partition-number> (e.g.
 		 * 1234abcd-01); GPT disks use the full GUID. earlycon is still
 		 * appended from CONFIG_CMDLINE (EXTEND).
-		 */
 		bootargs-override = "console=ttyAMA0,115200n8 root=PARTUUID=12345678-01 rootfstype=ext4 rw rootwait";
 	};
 
@@ -177,14 +176,9 @@
 };
 
 /*
- * GM630 shares the ZX279128S L2C-310 device-read/interconnect deadlock issue with the
- * Z500 board.  Enable the ZTE L2C IO-read serialization hook provided by
- * patch 005; without this property outer_io_lock() is a no-op even though
- * CONFIG_CACHE_L2X0_IO_LOCK is set.
+ * The L2C-310 device-read serialization (zte,l2c-io-read-lock, patch 005)
+ * lives in the SoC dtsi since every ZX279128S board shares that deadlock.
  */
-&l2cc {
-	zte,l2c-io-read-lock;
-};
 
 /* ------------------------------------------------------------------ */
 /* NAND - must live under /soc so it inherits interrupt-parent = <&gic> */
@@ -499,6 +493,8 @@
 	reset-gpios = <&gpio3 4 GPIO_ACTIVE_LOW>;
 	phys = <&crm1_pcie0_phy>;
 	phy-names = "pcie";
+	/* DMA goes through the ACP window, see acp@a20000 below */
+	dma-coherent;
 	status = "okay";
 
 	/* MT7603EN 2.4 GHz: each unit's own calibration is copied at first
@@ -515,6 +511,8 @@
 &pcie1 {
 	phys = <&crm1_pcie1_phy>;
 	phy-names = "pcie";
+	/* DMA goes through the ACP window, see acp@a20000 below */
+	dma-coherent;
 	status = "okay";
 
 	/* MT7613AEN / MT7663 5 GHz: per-unit calibration copied at first boot
@@ -539,6 +537,26 @@
 
 
 /* ------------------------------------------------------------------ */
+/* Coherent PCIe DMA, as on the stock firmware.
+ * The stock kernel opens the Cortex-A9 ACP window at 0x00a20000 in
+ * zx279128_init_machine(), so its WiFi driver never does cache
+ * maintenance for PCIe DMA. The mach code (arch/arm/mach-zte/zx279128s.c)
+ * programs the same window from this node in a postcore initcall, before
+ * the PCIe controllers probe. With the window on, "dma-coherent" on the
+ * controllers turns every mt76 map/unmap into a no-op instead of a cache
+ * maintenance operation under the global L2C lock
+ * (CONFIG_CACHE_L2X0_IO_LOCK), the path suspected of the silent hangs.
+ * The two go together: dma-coherent without the window corrupts memory,
+ * and the mach code refuses such a tree at boot.                     */
+/* ------------------------------------------------------------------ */
+&{/soc} {
+	acp@a20000 {
+		compatible = "zte,zx279128s-acp";
+		reg = <0x00a20000 0x100>;
+	};
+};
+
+/* ------------------------------------------------------------------ */
 /* Watchdog: stock U-Boot arms the Cortex-A9 TWD watchdog before the
  * kernel starts (see patch 002). The stock kernel feeds it from a timer
  * in wdt_zx.c; mainline had no driver, so it expired after a random
@@ -551,4 +569,9 @@
 	/* A9 TWD LOAD is 32-bit; tick rate measured at 300 MHz => ceiling ~14.3 s.
 	 * 10 s feeds with 2 s margin. heartbeat=10 -> load=3e9 ticks (fits). */
 	heartbeat = <10>;
+	/* Diagnostic switch of the watchdog driver: with
+	 *   zte,wdt-disable;
+	 * the TWD is switched off on every CPU and never fed, so a hung
+	 * kernel freezes instead of rebooting. Only add it while chasing a
+	 * reboot cause; a normal build keeps the fed watchdog. */
 };
