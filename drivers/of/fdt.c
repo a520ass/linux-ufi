@@ -1125,6 +1125,17 @@ int __init early_init_dt_scan_chosen(char *cmdline)
 	if (p != NULL && l > 0)
 		strscpy(cmdline, p, min(l, COMMAND_LINE_SIZE));
 
+#ifdef CONFIG_CMDLINE_OVERRIDE
+	/* ZTE U-Boot restores its bootargs on every boot from a read-only
+	 * configfile, so they cannot be changed. Per-device-tree override
+	 * lets each board supply its own cmdline via chosen/bootargs-override
+	 * while leaving other boards untouched (unlike CONFIG_CMDLINE_FORCE).
+	 */
+	p = of_get_flat_dt_prop(node, "bootargs-override", &l);
+	if (p != NULL && l > 0)
+		strscpy(cmdline, p, min(l, COMMAND_LINE_SIZE));
+#endif
+
 handle_cmdline:
 	/*
 	 * CONFIG_CMDLINE is meant to be a default in case nothing else
