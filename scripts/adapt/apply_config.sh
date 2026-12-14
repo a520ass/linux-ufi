@@ -1,0 +1,99 @@
+#!/bin/bash
+# Generate a Debian kernel .config for ZX279128S (Linux 7.3) from OpenWrt sanechips config.
+# Single-platform (ARCH_ZTE only), USB/network/storage boot chain built-in,
+# USB serial/ACM/RNDIS/net adapters as modules, GCC 11 compatible.
+set -e
+
+KSRC="${1:-$(cd "$(dirname "$0")/../.." && pwd)}"
+KARCH=arm
+KCROSS=arm-linux-gnueabi-
+HERE="$(cd "$(dirname "$0")" && pwd)"
+GENERIC_CFG="$HERE/config.generic.orig"
+TARGET_CFG="$HERE/config.sanechips.orig"
+
+cd "$KSRC"
+
+echo "[1/5] Merge OpenWrt generic + sanechips config (single platform) ..."
+python3 - "$GENERIC_CFG" "$TARGET_CFG" <<'PYEOF'
+import re, sys
+cfg, order = {}, []
+for path in sys.argv[1:3]:
+    with open(path) as f:
+        for raw in f:
+            line = raw.rstrip("\n")
+            m = re.match(r'^(?:CONFIG_(\w+)=|# CONFIG_(\w+) is not set)', line)
+            if m:
+                key = m.group(1) or m.group(2)
+                if key not in cfg:
+                    order.append(key)
+                cfg[key] = line
+with open(".config", "w") as f:
+    for key in order:
+        f.write(cfg[key] + "\n")
+print(f"    merged {len(order)} options")
+PYEOF
+
+echo "[2/5] Force boot chain built-in (=y) ..."
+for s in \
+	CONFIG_USB CONFIG_USB_COMMON CONFIG_USB_SUPPORT \
+	CONFIG_USB_DWC2 CONFIG_USB_DWC2_HOST \
+	CONFIG_USB_DWC3 CONFIG_USB_DWC3_HOST CONFIG_USB_DWC3_GENERIC_PLAT \
+	CONFIG_USB_XHCI_HCD CONFIG_USB_XHCI_PLATFORM CONFIG_USB_XHCI_PCI \
+	CONFIG_USB_STORAGE CONFIG_USB_NET_DRIVERS CONFIG_USB_ROLE_SWITCH \
+	CONFIG_SCSI CONFIG_SCSI_MOD CONFIG_BLK_DEV_SD \
+	CONFIG_ZX279128S_ETH CONFIG_NET_VENDOR_ZTE \
+	CONFIG_MDIO_ZX279128S CONFIG_SANECHIPS_PHY \
+	CONFIG_CLK_ZX279128S CONFIG_GPIO_ZX279128S \
+	CONFIG_SPI_ZX279128S_SPIFC CONFIG_PCIE_ZX279128S \
+	CONFIG_CMDLINE_OVERRIDE \
+	CONFIG_NET CONFIG_NETDEVICES CONFIG_ETHERNET CONFIG_GPIOLIB \
+	CONFIG_MTD CONFIG_MTD_RAW_NAND CONFIG_MTD_NAND_CORE \
+	CONFIG_MTD_NAND_DENALI CONFIG_MTD_NAND_DENALI_DT CONFIG_MTD_UBI \
+	CONFIG_MFD_SYSCON CONFIG_REGMAP_MMIO CONFIG_PHYLIB CONFIG_FIXED_PHY \
+	CONFIG_EXT4_FS CONFIG_JBD2 CONFIG_FS_MBCACHE CONFIG_UBIFS_FS \
+	CONFIG_SQUASHFS \
+	CONFIG_DEVTMPFS CONFIG_DEVTMPFS_MOUNT CONFIG_TMPFS \
+	; do
+	scripts/config --enable "$s"
+done
+
+echo "[3/5] GCC 11 compatibility (Ubuntu 22.04 default toolchain) ..."
+scripts/config --disable CONFIG_LD_DEAD_CODE_DATA_ELIMINATION
+scripts/config --disable CONFIG_WERROR
+
+echo "[4/5] USB serial / ACM / RNDIS / USB net as modules (=m) ..."
+scripts/config --enable CONFIG_TTY
+for s in \
+	CONFIG_MII \
+	CONFIG_USB_SERIAL \
+	CONFIG_USB_SERIAL_FTDI_SIO CONFIG_USB_SERIAL_CH341 \
+	CONFIG_USB_SERIAL_PL2303 CONFIG_USB_SERIAL_CP210X \
+	CONFIG_USB_SERIAL_ARK3116 CONFIG_USB_SERIAL_MCT_U232 \
+	CONFIG_USB_SERIAL_GARMIN CONFIG_USB_SERIAL_F81232 \
+	CONFIG_USB_SERIAL_F8153X CONFIG_USB_SERIAL_MOS7720 \
+	CONFIG_USB_SERIAL_MOS7840 CONFIG_USB_SERIAL_OTI6858 \
+	CONFIG_USB_SERIAL_QCAUX CONFIG_USB_SERIAL_QUALCOMM \
+	CONFIG_USB_SERIAL_SIERRAWIRELESS CONFIG_USB_SERIAL_OPTION \
+	CONFIG_USB_SERIAL_WWAN \
+	CONFIG_USB_ACM \
+	CONFIG_USB_USBNET \
+	CONFIG_USB_NET_RNDIS_HOST CONFIG_USB_NET_CDCETHER \
+	CONFIG_USB_NET_CDC_EEM CONFIG_USB_NET_CDC_NCM \
+	CONFIG_USB_NET_CDC_MBIM CONFIG_USB_NET_HUAWEI_CDC_NCM \
+	CONFIG_USB_NET_AX8817X CONFIG_USB_NET_AX88179_178A \
+	CONFIG_USB_RTL8152 CONFIG_USB_NET_DM9601 \
+	CONFIG_USB_NET_SR9700 CONFIG_USB_NET_SR9800 \
+	CONFIG_USB_NET_SMSC75XX CONFIG_USB_NET_SMSC95XX \
+	CONFIG_USB_NET_MCS7830 CONFIG_USB_NET_NET1080 \
+	CONFIG_USB_NET_PLUSB CONFIG_USB_NET_GL620A \
+	CONFIG_USB_NET_CX82310_ETH CONFIG_USB_NET_INT51X1 \
+	CONFIG_USB_NET_CH9200 CONFIG_USB_NET_AQC111 \
+	; do
+	scripts/config --module "$s"
+done
+
+echo "[5/5] olddefconfig ..."
+make ARCH=$KARCH CROSS_COMPILE=$KCROSS olddefconfig >/dev/null
+
+echo "Done: $KSRC/.config"
+grep -E '^CONFIG_(ARCH_ZTE|SOC_ZX279128S|CMDLINE_OVERRIDE|USB_STORAGE|EXT4_FS)=' .config || true
