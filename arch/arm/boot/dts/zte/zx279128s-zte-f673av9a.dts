@@ -55,24 +55,6 @@
 
 	chosen {
 		stdout-path = "serial0:115200n8";
-		/*
-		 * ZTE U-Boot restores its bootargs on every boot (env from
-		 * configfile=zxic_pubconfig.bcb), so saveenv does not stick.
-		 * bootargs-override (CONFIG_CMDLINE_OVERRIDE, patch 901) fully
-		 * replaces the bootloader cmdline -- only for this board.
-		 *
-		 * Root filesystem is a USB stick ext4 partition (not the on-board
-		 * UBI). USB is enumerated asynchronously -> rootwait is required.
-		 *
-		 * >>> ACTION REQUIRED BEFORE USE <<<
-		 * Replace the PARTUUID placeholder 12345678-01 below with the real
-		 * PARTUUID of your USB ext4 partition. On a Linux host run:
-		 *     blkid /dev/sdX1
-		 * MBR disks use <8-hex-disk-signature>-<partition-number> (e.g.
-		 * 1234abcd-01); GPT disks use the full GUID. earlycon is still
-		 * appended from CONFIG_CMDLINE (EXTEND).
-		 */
-		bootargs-override = "console=ttyAMA0,115200n8 root=PARTUUID=12345678-01 rootfstype=ext4 rw rootwait";
 	};
 
 	/*
